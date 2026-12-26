@@ -166,35 +166,56 @@ extern const uint8_t caBundleEnd[] asm("_binary_x509_crt_bundle_end");
 struct Download {                      // one request; check = make sure the answer really comes from that site
   NetworkClientSecure client;
   HTTPClient http;
+  std::string why;                     // what went wrong, in words for the page
+  int code = 0;
+
   bool open(const std::string &url, bool check) {
+    const size_t from = url.find("://") + 3;
+    const std::string host = url.substr(from, url.find_first_of(":/", from) - from);
+    IPAddress address;
+    if (Network.hostByName(host.c_str(), address) != 1) {
+      why = "your network didn't find " + host;
+      return false;
+    }
     if (check) client.setCACertBundle(caBundleStart, caBundleEnd - caBundleStart);
     else client.setInsecure();
-    client.setHandshakeTimeout(12);
+    client.setHandshakeTimeout(30);
     http.useHTTP10(true);
+    http.setUserAgent("MatrixClock");                         // GitHub only answers programs that say who they are
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // GitHub passes downloads on to another address
-    http.setConnectTimeout(8000);
-    http.setTimeout(8000);
-    if (!http.begin(client, url.c_str())) return false;
+    http.setConnectTimeout(10000);
+    http.setTimeout(10000);
+    if (!http.begin(client, url.c_str())) { why = "the address is wrong"; return false; }
+    const unsigned before = ESP.getFreeHeap(), block = ESP.getMaxAllocHeap();
     code = http.GET();
-    if (code != 200) LOG.printf("[web] answer %d\n", code);
-    return code == 200;
+    if (code == 200) return true;
+    char text[160], detail[80] = "";
+    const int error = code < 0 ? client.lastError(detail, sizeof(detail)) : 0;
+    if (code > 0) snprintf(text, sizeof(text), "%s answered %d", host.c_str(), code);
+    else if (error < -1) snprintf(text, sizeof(text), "the secure connection to %s failed, error -0x%04X, %u KB free, largest %u KB", host.c_str(), -error, before / 1024, block / 1024);
+    else snprintf(text, sizeof(text), "%s didn't answer in time, code %d, %u KB free", host.c_str(), code, before / 1024);
+    why = text;
+    LOG.printf("[web] %s %s\n", text, detail);
+    return false;
   }
   ~Download() { http.end(); }
-  int code = 0;
 };
 
-static bool fetch(const std::string &url, String &body, bool check, int *code = nullptr) {
+static bool fetch(const std::string &url, String &body, bool check, Download &d) {
+  if (d.open(url, check)) body = d.http.getString();
+  if (d.code == 200 && !body.length()) d.why = "the answer was empty";
+  return body.length() > 0;
+}
+
+static bool fetch(const std::string &url, String &body) {   // for public weather data only
   Download d;
-  bool ok = d.open(url, check);
-  if (code) *code = d.code;
-  if (ok) body = d.http.getString();
-  return ok && body.length() > 0;
+  return fetch(url, body, false, d);
 }
 
 // ---------- the internet: new versions from GitHub ----------
 
-static void updateProblem(const char *text) {
-  LOG.printf("[update] %s\n", text);
+static void updateProblem(const std::string &text) {
+  LOG.printf("[update] %s\n", text.c_str());
   Lock lock;
   app->updates.phase = UPDATE_FAILED;
   app->updates.problem = text;
@@ -204,13 +225,24 @@ static void updateProblem(const char *text) {
 static void checkVersion() {
   { Lock lock; app->updates.phase = UPDATE_CHECKING; }
   String body;
-  int code;
   Release r;
-  if (!fetch(releaseUrl(), body, true, &code)) {
-    updateProblem(code == 404 ? "No version has been published on GitHub yet, or the repository is private." : "Couldn't reach GitHub. The clock tries again within the hour.");
+  std::string why;
+  int code = 0;
+  for (int attempt = 0; attempt < 3 && !body.length(); attempt++) {
+    if (attempt) delay(3000);
+    Download d;
+    if (fetch(releaseUrl(), body, true, d)) break;
+    why = d.why;
+    code = d.code;
+    if (code > 0) break;                                    // GitHub did answer: asking again won't change it
+  }
+  if (!body.length()) {
+    if (code == 404) updateProblem("No version has been published on GitHub yet, or the repository is private.");
+    else if (code == 403 || code == 429) updateProblem("GitHub has had too many questions from your network. The clock tries again within the hour.");
+    else updateProblem("Couldn't reach GitHub: " + why + ". The clock tries again within the hour.");
     return;
   }
-  if (!releaseParse(body.c_str(), r)) { updateProblem("GitHub's version file couldn't be read."); return; }
+  if (!releaseParse(body.c_str(), r)) { updateProblem("GitHub's newest release has no firmware the clock can use."); return; }
   Lock lock;
   app->updates.latest = r;
   app->updates.checkedAt = time(nullptr);
@@ -226,9 +258,12 @@ static void installVersion() {
   if (!otaRoom()) { updateProblem("There is no room for updates. Flash the clock once more by USB with the Minimal SPIFFS partition scheme."); return; }
   LOG.printf("[update] installing %s\n", r.tag);
 
+  // Checking the certificates of GitHub's file server takes more memory than the clock can always spare. It isn't
+  // needed: the fingerprint came over a checked line, and otaFinish() refuses a file that doesn't match it.
   Download d;
-  if (!d.open(firmwareUrl(r), true) || d.http.getSize() != (int)r.size) { updateProblem("The new version couldn't be downloaded. The clock tries again within the hour."); return; }
-  if (!otaBegin(r.size, r.md5)) { otaCancel(); updateProblem("The new version doesn't fit."); return; }
+  if (!d.open(firmwareUrl(r), false)) { updateProblem("The new version couldn't be downloaded: " + d.why + ". The clock tries again within the hour."); return; }
+  if (d.http.getSize() != (int)r.size) { updateProblem("The download has the wrong size. The clock tries again within the hour."); return; }
+  if (!otaBegin(r.size, r.sha256)) { otaCancel(); updateProblem("The new version doesn't fit."); return; }
   NetworkClient *in = d.http.getStreamPtr();
   static uint8_t part[2048];
   uint32_t got = 0, movedAt = millis();
@@ -301,7 +336,7 @@ static void internetTask(void *) {
     updateStep(online);
     if (places) {
       String body;
-      bool ok = online && fetch(placesUrl(search.c_str()), body, false);
+      bool ok = online && fetch(placesUrl(search.c_str()), body);
       Lock lock;
       if (ok) app->placesFound = placesParse(body.c_str());
       app->places = ok ? JOB_DONE : JOB_FAILED;
@@ -309,7 +344,7 @@ static void internetTask(void *) {
     if (weather) {
       String body;
       Weather w;
-      bool ok = fetch(weatherUrl(lat, lon), body, false)   // only public weather goes over this line
+      bool ok = fetch(weatherUrl(lat, lon), body)   // only public weather goes over this line
                  && weatherParse(body.c_str(), w);
       nextWeather = millis() + (ok ? WEATHER_EVERY_MS : WEATHER_RETRY_MS);
       Lock lock;

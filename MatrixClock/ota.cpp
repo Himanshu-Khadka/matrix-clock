@@ -76,8 +76,8 @@ bool otaRoom() {
   return next && next != esp_ota_get_running_partition();
 }
 
-bool otaBegin(uint32_t size, const char *md5) {
-  return otaRoom() && Update.begin(size, U_FLASH) && Update.setMD5(md5);
+bool otaBegin(uint32_t size, const char *sha256) {
+  return otaRoom() && Update.begin(size, U_FLASH) && Update.setSHA256(sha256);
 }
 
 bool otaWrite(uint8_t *data, size_t length) { return Update.write(data, length) == length; }

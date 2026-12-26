@@ -78,7 +78,7 @@ static std::string state(const App &a) {
   Object update;
   update.text("phase", PHASES[u.phase]).num("percent", u.percent).text("repo", FW_REPO).flag("own", FW_BUILD == 0)
         .text("latest", u.latest.build ? versionText(u.latest.build).c_str() : "").flag("available", a.newVersion())
-        .num("checkedAgo", u.checkedAt && a.clock ? (long long)(a.clock - u.checkedAt) : -1).text("problem", u.problem);
+        .num("checkedAgo", u.checkedAt && a.clock ? (long long)(a.clock - u.checkedAt) : -1).text("problem", u.problem.c_str());
 
   Object cfg;
   cfg.text("apName", c.apName).text("apPass", c.apPass).text("place", c.place).text("zoneName", c.zoneName)

@@ -145,13 +145,21 @@ static void page() {
 
 static void updates() {
   Release r;
-  const char *GOOD = "{\"build\":12,\"tag\":\"v1.1.12\",\"size\":1448000,\"md5\":\"0123456789abcdef0123456789abcdef\"}";
-  CHECK(releaseParse(GOOD, r) && r.build == 12 && r.size == 1448000 && !strcmp(r.tag, "v1.1.12"));
-  CHECK(firmwareUrl(r) == "https://github.com/Himanshu-Khadka/matrix-clock/releases/download/v1.1.12/MatrixClock.bin");
-  std::string g = GOOD;
-  auto with = [&](const char *a, const char *b) { std::string s = g; size_t i = s.find(a); s.replace(i, strlen(a), b); Release x; return releaseParse(s.c_str(), x); };
-  CHECK(!with("\"v1.1.12\"", "\"../../evil\"")); CHECK(!with("1448000", "99999999")); CHECK(!with("1448000", "0")); CHECK(!with("cdef\"", "cde\"")); CHECK(!with("0123", "zz23")); CHECK(!with(":12,", ":-3,")); CHECK(!with("v1.1.12", ""));
-  for (size_t i = 0; i < g.size(); i++) { Release x; CHECK(!releaseParse(g.substr(0, i).c_str(), x) || i >= g.size() - 2); CHECK(x.build == 0 || i >= g.size() - 2); }
+  const std::string HASH(64, 'a');
+  // Shaped like GitHub's own answer: other files first, and a "size" and a "name" that belong to something else.
+  const std::string g = "{\"url\":\"x\",\"author\":{\"login\":\"bot\",\"id\":1},\"tag_name\":\"v1.3.12\",\"name\":\"v1.3.12\",\"draft\":false,\"assets\":["
+    "{\"id\":1,\"name\":\"MatrixClock-factory.bin\",\"uploader\":{\"name\":\"MatrixClock.bin\",\"size\":5},\"size\":1530512,\"digest\":\"sha256:" + std::string(64, 'b') + "\"},"
+    "{\"id\":2,\"name\":\"MatrixClock.bin\",\"label\":\"\",\"size\":1464960,\"digest\":\"sha256:" + HASH + "\",\"download_count\":0},"
+    "{\"id\":3,\"name\":\"version.json\",\"size\":90,\"digest\":null}],\"body\":\"Notes with \\\"quotes\\\" and ]}\"}";
+  const char *GOOD = g.c_str();
+  CHECK(releaseParse(GOOD, r) && r.build == 12 && r.size == 1464960 && !strcmp(r.tag, "v1.3.12") && HASH == r.sha256);
+  CHECK(firmwareUrl(r) == "https://github.com/Himanshu-Khadka/matrix-clock/releases/download/v1.3.12/MatrixClock.bin");
+  auto with = [&](const std::string &a, const std::string &b) { std::string s = g; size_t i = s.find(a); CHECK(i != std::string::npos); s.replace(i, a.size(), b); Release x; return releaseParse(s.c_str(), x); };
+  CHECK(!with("\"v1.3.12\"", "\"../../evil.3\"")); CHECK(!with("v1.3.12", "")); CHECK(!with("v1.3.12", "v1.3.")); CHECK(!with("v1.3.12", "latest")); CHECK(!with("v1.3.12", "v1.3.0")); CHECK(!with("v1.3.12", "v1.3.12a"));
+  CHECK(!with("1464960", "99999999")); CHECK(!with("1464960", "0")); CHECK(!with("\"sha256:" + HASH + "\"", "null")); CHECK(!with("sha256:" + HASH, "sha256:" + HASH.substr(1))); CHECK(!with("sha256:" + HASH, "sha512:" + HASH)); CHECK(!with(HASH, "z" + HASH.substr(1)));
+  CHECK(!with("\"id\":2,\"name\":\"MatrixClock.bin\"", "\"id\":2,\"name\":\"Other.bin\""));
+  const size_t enough = g.find(HASH) + 64;
+  for (size_t i = 0; i < g.size(); i++) { Release x; bool ok = releaseParse(g.substr(0, i).c_str(), x); CHECK(!ok || i >= enough); CHECK(ok == (x.build != 0)); }
   CHECK(!releaseParse("Not Found", r)); CHECK(r.build == 12);
 
   Preferences::flash().clear();

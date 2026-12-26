@@ -12,7 +12,7 @@ Firmware for an ESP32-C3 Super Mini with an 8x32 MAX7219 matrix, a MAX98357A amp
 
 No extra libraries are needed.
 
-1. Install the **esp32** boards by Espressif in Boards Manager (tested with 3.3.4, 3.3.13 and 4.0.0).
+1. Install the **esp32** boards by Espressif in Boards Manager (tested with 3.3.13 and 4.0.0).
 2. Unzip, then open `MatrixClock/MatrixClock.ino`.
 3. Tools > Board: **MakerGO ESP32 C3 SuperMini**. It fits other Super Mini boards too.
 4. Tools > Partition Scheme: **Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)**. It leaves room for a second copy, which updates need.
@@ -28,7 +28,13 @@ python -m esptool --chip esp32c3 write-flash 0x0 MatrixClock-factory.bin
 
 This also clears any saved settings.
 
-A clock that still has version 1.0 needs one of these two by USB once. After that it can update itself.
+To keep the saved settings on a clock that has only ever been flashed by USB, write just the program. `MatrixClock.bin` is attached to every release too:
+
+```
+python -m esptool --chip esp32c3 write-flash 0x10000 MatrixClock.bin
+```
+
+Versions before 1.3 may say they can't reach GitHub. Flash those once more by USB; after that the clock can update itself.
 
 ## First use
 
@@ -43,6 +49,7 @@ On your home Wi-Fi the same page is at http://matrixclock.local. Without home Wi
 The clock looks at the newest release of the repo named in `version.h`, one minute after it starts and then once an hour. If there is a newer one, it installs it and restarts. Settings and alarms stay.
 
 - It waits while something rings, a timer runs, or an alarm is less than 10 minutes away.
+- It asks GitHub's API for the newest version and the SHA-256 fingerprint of its file, over a checked connection. A download that doesn't match the fingerprint is thrown away.
 - A new version has to run for 45 seconds and reach your Wi-Fi. If it crashes, or can't get online within 10 minutes, the old version comes back and that release is skipped.
 - Settings > Updates shows the version, checks right away, and can turn automatic installing off.
 - A copy you upload from the Arduino IDE has build number 0. It tells you about releases but installs one only when you press Install, so it never overwrites what you are testing. The ready-made file updates by itself.
@@ -79,7 +86,7 @@ The restart button restarts the program. Settings, alarms and a running timer su
 | Restarts when an alarm rings | Use a 5 V 2 A charger, lower the volume, check the capacitor at the amp |
 | Won't join home Wi-Fi | It must be a 2.4 GHz network. Check the password |
 | Only every second touch works | That sensor is set to toggle: open its pad B |
-| "Couldn't reach GitHub" | The repo must be public and have a release |
+| "Couldn't reach GitHub" | The page says why. "Didn't find": check your router's internet. "Secure connection failed" with little memory free: press the restart button and try again |
 | Weather missing | It needs home Wi-Fi and tries again every minute |
 
 ## Changing it

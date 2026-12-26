@@ -51,6 +51,7 @@ def pack():
     (out / "MatrixClock.bin").write_bytes(app)
     # The whole flash chip, for a first install by USB. The empty end is left off.
     (out / "MatrixClock-factory.bin").write_bytes((build / "MatrixClock.ino.merged.bin").read_bytes().rstrip(b"\xff") + b"\xff" * 16)
+    # Clocks with version 1.2 or older read this file. Newer ones ask GitHub itself.
     info = {"build": build_number(), "tag": tag(), "size": len(app), "md5": hashlib.md5(app).hexdigest()}
     (out / "version.json").write_text(json.dumps(info) + "\n")
     print(info)
