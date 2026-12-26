@@ -2,7 +2,7 @@
 // Board: ESP32-C3 Super Mini. The pins match matrix-clock-wiring.pdf.
 #pragma once
 
-#define FW_VERSION "1.1"   // the build number from version.h comes after it
+#define FW_VERSION "1.2"   // the build number from version.h comes after it
 
 // Updates need two copies of the program in the flash, and this one is too big for most of the other schemes.
 #if defined(ARDUINO_PARTITION_default) || defined(ARDUINO_PARTITION_no_ota) || defined(ARDUINO_PARTITION_huge_app) || defined(ARDUINO_PARTITION_minimal)

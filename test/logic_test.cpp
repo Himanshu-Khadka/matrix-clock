@@ -204,6 +204,8 @@ static void weather() {
 }
 
 static void sounds() {
+  const std::set<int> AMP_RATES = {8000, 16000, 32000, 44100, 48000, 88200, 96000};   // from the MAX98357A datasheet
+  CHECK(AMP_RATES.count(SOUND_RATE));
   for (int s = 0; s < SOUND_COUNT; s++) for (int volume : {0, 60, 100}) {
     Synth y; y.start(s, volume, true); int peak = 0, jump = 0, last = 0; double sum = 0; int16_t buf[256];
     const int N = SOUND_RATE * 25 / 256;

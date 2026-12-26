@@ -2,7 +2,8 @@
 #pragma once
 #include <stdint.h>
 
-static const int SOUND_RATE = 22050;
+// The MAX98357A only plays 8000, 16000, 32000, 44100, 48000, 88200 or 96000. It does not support 22050 or 24000.
+static const int SOUND_RATE = 16000;
 static const int SOUND_COUNT = 5;
 
 const char *soundName(int sound);

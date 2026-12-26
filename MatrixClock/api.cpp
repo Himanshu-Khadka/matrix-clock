@@ -281,7 +281,12 @@ Reply apiHandle(App &a, bool post, const std::string &path, const Args &args, bo
     if (!a.clock && args("epoch", v)) { long t = atol(v.c_str()); if (t > 1760000000L) a.wantTime = (uint32_t)t; }
     return done(a);
   }
-  if (path == "/api/sound") { if (f.number("sound", n, 0, SOUND_COUNT - 1) && a.ringing == RING_NONE) a.wantSound = n; return {200, "{}"}; }
+  if (path == "/api/sound") {
+    if (!f.number("sound", n, 0, SOUND_COUNT - 1)) return refuse("There is no such sound.");
+    if (a.ringing != RING_NONE) return refuse("Stop the alarm first.");
+    a.wantSound = n;
+    return {200, "{}"};
+  }
   if (path == "/api/update") {
     if (a.net != NET_ONLINE) return refuse("Connect the clock to your home Wi-Fi first.");
     if (a.updates.phase == UPDATE_CHECKING || a.updates.phase == UPDATE_LOADING || a.updates.phase == UPDATE_READY) return refuse("Already busy with an update.");

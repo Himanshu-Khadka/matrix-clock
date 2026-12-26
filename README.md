@@ -75,6 +75,7 @@ The restart button restarts the program. Settings, alarms and a running timer su
 | --- | --- |
 | Picture upside down | Settings > Turn the picture upside down |
 | Letters scrambled in each block | Settings > Other matrix type |
+| No sound from Play | Settings > Updates must show 1.2 or newer. Then check the volume, and the amp's wires: DIN to GPIO 5, BCLK to 7, LRC to 20, SD left open |
 | Restarts when an alarm rings | Use a 5 V 2 A charger, lower the volume, check the capacitor at the amp |
 | Won't join home Wi-Fi | It must be a 2.4 GHz network. Check the password |
 | Only every second touch works | That sensor is set to toggle: open its pad B |
