@@ -1,0 +1,58 @@
+# Every push to main that changes the clock's code is tested, built and published as a new release.
+# Clocks at home look for the newest release once an hour and install it.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["MatrixClock/**", "web/**", "test/**", "tools/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+env:
+  BOARD: esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=min_spiffs
+  CORE: "4.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test
+        run: bash test/run.sh
+
+      - name: Pack the web page
+        run: |
+          python3 -m venv ../venv
+          ../venv/bin/pip install --quiet fonttools brotli tzdata
+          ../venv/bin/python tools/build_page.py
+
+      - name: Number this version
+        run: python3 tools/release.py number --build $((GITHUB_RUN_NUMBER + 1)) --repo "$GITHUB_REPOSITORY"
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Build
+        run: |
+          URL=https://github.com/espressif/arduino-esp32/releases/download/$CORE/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install "esp32:esp32@$CORE" --additional-urls "$URL"
+          arduino-cli compile -b "$BOARD" --output-dir build MatrixClock
+
+      - name: Pack
+        run: python3 tools/release.py pack
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(python3 tools/release.py tag)
+          git log -1 --format=%B > release/notes.txt
+          gh release create "$TAG" release/MatrixClock.bin release/MatrixClock-factory.bin release/version.json \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file release/notes.txt --latest

@@ -1,0 +1,12 @@
+// Writes a new version into the spare half of the flash, and goes back to the old one if the new one doesn't work.
+#pragma once
+#include "app.h"
+
+void otaStart(App &app);                              // call once at power on
+void otaWatch(App &app);                              // call often: decides whether a new version may stay
+bool otaRoom();                                       // false when the clock was flashed without a spare half
+bool otaBegin(uint32_t size, const char *md5);
+bool otaWrite(uint8_t *data, size_t length);
+bool otaFinish(uint32_t build);                       // checks it and makes it the one that starts next
+void otaCancel();
+void otaBeforeRestart(const App &app);
