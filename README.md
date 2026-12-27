@@ -1,3 +1,8 @@
+
+<img width="480" height="141" alt="4a9a87fb-7511-491a-b403-34354b3114de" src="https://github.com/user-attachments/assets/f7e475c6-c7ac-4d60-a45e-4c811c1ee002" />
+
+
+
 # Matrix clock
 
 Firmware for an ESP32-C3 Super Mini with an 8x32 MAX7219 matrix, a MAX98357A amplifier, three TTP223 touch sensors and a restart button. `preview.gif` shows what the matrix does.
