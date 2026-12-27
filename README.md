@@ -6,6 +6,7 @@ Firmware for an ESP32-C3 Super Mini with an 8x32 MAX7219 matrix, a MAX98357A amp
 
 - **Matrix:** this code is for the kind with VCC, GND, DIN, CS and CLK pins (MAX7219). It does not work with a matrix that only has 5V, GND and DIN.
 - **Restart button:** between GPIO 8 and GND. Don't hold it while uploading, because GPIO 8 has to be high for that.
+- **Amplifier:** join SD to 3V3 and leave GAIN open. With SD open, some MAX98357A boards never switch on.
 - **Touch sensors:** power from 3V3, with pads A and B left open.
 
 ## Flash it: Arduino IDE
@@ -34,7 +35,7 @@ To keep the saved settings on a clock that has only ever been flashed by USB, wr
 python -m esptool --chip esp32c3 write-flash 0x10000 MatrixClock.bin
 ```
 
-Versions before 1.3 may say they can't reach GitHub. Flash those once more by USB; after that the clock can update itself.
+Versions before 1.4 may say they can't reach GitHub, or can't find it. Flash those once more by USB. After that you never need the cable: if GitHub is out of reach, the page takes the file.
 
 ## First use
 
@@ -51,6 +52,8 @@ The clock looks at the newest release of the repo named in `version.h`, one minu
 - It waits while something rings, a timer runs, or an alarm is less than 10 minutes away.
 - It asks GitHub's API for the newest version and the SHA-256 fingerprint of its file, over a checked connection. A download that doesn't match the fingerprint is thrown away.
 - A new version has to run for 45 seconds and reach your Wi-Fi. If it crashes, or can't get online within 10 minutes, the old version comes back and that release is skipped.
+- Name lookups go to your router first. If it doesn't answer, the clock asks 1.1.1.1 and 8.8.8.8.
+- If the clock can't get to GitHub at all, download `MatrixClock.bin` from the newest release and give it to the clock with Settings > Install a file. A damaged or wrong file is refused, and a version that doesn't work is undone.
 - Settings > Updates shows the version, checks right away, and can turn automatic installing off.
 - A copy you upload from the Arduino IDE has build number 0. It tells you about releases but installs one only when you press Install, so it never overwrites what you are testing. The ready-made file updates by itself.
 
@@ -82,11 +85,11 @@ The restart button restarts the program. Settings, alarms and a running timer su
 | --- | --- |
 | Picture upside down | Settings > Turn the picture upside down |
 | Letters scrambled in each block | Settings > Other matrix type |
-| No sound from Play | Settings > Updates must show 1.2 or newer. Then check the volume, and the amp's wires: DIN to GPIO 5, BCLK to 7, LRC to 20, SD left open |
+| No sound from Play | Read the line under Play. "Stuck" names a pin that touches something it shouldn't. "Leaving the clock's board" means the fault is after the board: join the amp's SD pin to 3V3 (some amp boards stay off while it is open), then check 5 V on VIN, GND, DIN to GPIO 5, BCLK to 7, LRC to 20, and the speaker wires |
 | Restarts when an alarm rings | Use a 5 V 2 A charger, lower the volume, check the capacitor at the amp |
 | Won't join home Wi-Fi | It must be a 2.4 GHz network. Check the password |
 | Only every second touch works | That sensor is set to toggle: open its pad B |
-| "Couldn't reach GitHub" | The page says why. "Didn't find": check your router's internet. "Secure connection failed" with little memory free: press the restart button and try again |
+| "Couldn't reach GitHub" | The page says why. "The internet doesn't answer": other devices on that Wi-Fi should be able to open 1.1.1.1; if they can, move the clock closer. "No name server found": something on the network blocks lookups. "Secure connection failed": press the restart button and try again. Settings > Install a file works without any of these |
 | Weather missing | It needs home Wi-Fi and tries again every minute |
 
 ## Changing it

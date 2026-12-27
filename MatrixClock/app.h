@@ -14,6 +14,9 @@ enum NetState : uint8_t { NET_NONE, NET_CONNECTING, NET_ONLINE, NET_FAILED };
 enum RingKind : uint8_t { RING_NONE, RING_ALARM, RING_TIMER };
 enum Job      : uint8_t { JOB_IDLE, JOB_WANTED, JOB_BUSY, JOB_DONE, JOB_FAILED };
 
+// What the last sound told about the amplifier's wires. The bits above SOUND_BITS count the sounds.
+enum SoundCheck : uint32_t { SOUND_NO_START = 1, SOUND_NO_FLOW = 2, SOUND_BCLK_STUCK = 4, SOUND_LRC_STUCK = 8, SOUND_DIN_STUCK = 16, SOUND_BITS = 0xFF };
+
 enum Save : uint8_t { SAVE_SETTINGS = 1, SAVE_ALARMS = 2, SAVE_RUNNING = 4 };
 
 struct FoundWifi { std::string name; int signal; bool open; };
@@ -63,6 +66,7 @@ struct App {
   bool      wantInstall = false;     // and install it even if the clock would wait
   uint32_t  wantTime = 0;            // the phone's time, used until the internet gives a better one
   int       wantSound = -1;          // try out a sound
+  uint32_t  soundCheck = 0;          // how the last sound went
   Job       scan = JOB_IDLE;
   std::vector<FoundWifi> networks;
   Job       places = JOB_IDLE;

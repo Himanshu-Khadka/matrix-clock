@@ -20,6 +20,7 @@ struct Updates {
   time_t      checkedAt = 0;
   uint32_t    badBuild = 0;   // a version that was undone; it isn't installed by itself again
   bool        onTrial = false;
+  bool        fromFile = false;   // a file is arriving from the page
   std::string problem;
 };
 

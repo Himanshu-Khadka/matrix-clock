@@ -33,6 +33,7 @@ def run():
             if u == 2:
                 for i in range(11): threading.Timer(0.5 + i * 0.3, lambda p=i * 10: L.sim_update(2 if p < 100 else 3, p, 12, b"")).start()
                 threading.Timer(5.5, lambda: L.sim_update(0, 0, 0, b"x")).start()
+            if L.sim_wants(4) >= 0: threading.Timer(0.5, lambda: L.sim_sound(int(os.environ.get("SOUND", "0")))).start()
             if L.sim_wants(1): threading.Timer(1.5, lambda: L.sim_networks("Maple House\nGuest café\nTELUS2841\n<b>Neighbour & co</b>".encode())).start()
             if L.sim_wants(2): threading.Timer(1.2, lambda: L.sim_places(PLACES)).start()
             L.sim_draw(ms(), int(time.time()) if shift else 0)
@@ -56,7 +57,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/font.woff2": self.send(200, "font/woff2", FONT)
         else: self.send(302, "text/plain", b"", Location="/")
     def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.startswith("/api/firmware"):              # pretend: takes anything that starts like a program
+            ok = b"\r\n\r\n\xe9" in body
+            return self.send(200 if ok else 400, "application/json", b"{}" if ok else b'{"error":"That isn\'t MatrixClock.bin."}')
+        body = body.decode()
         self.api(1, urllib.parse.parse_qsl(body, keep_blank_values=True))
 
 threading.Thread(target=run, daemon=True).start()

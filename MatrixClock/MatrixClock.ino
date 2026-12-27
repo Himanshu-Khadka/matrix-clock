@@ -111,6 +111,7 @@ static void playSounds() {
     soundStop();
     on = false;
   }
+  app.soundCheck = soundCheck();
   if (app.wantSound >= 0) {
     if (!on) soundPlay(app.wantSound, volume, false);
     app.wantSound = -1;

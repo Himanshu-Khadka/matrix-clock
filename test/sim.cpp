@@ -28,6 +28,7 @@ void sim_weather(float t, float feels, float hi, float lo, int code, int day, in
   app->weather.code = code; app->weather.day = day; app->weather.readAt = at;
 }
 void sim_touch(int sensor, int hold) { app->touch(sensor, hold ? PRESS_HOLD : PRESS_TAP); }
+void sim_sound(int problems) { app->soundCheck = (app->soundCheck & ~SOUND_BITS) + SOUND_BITS + 1 + problems; }
 void sim_restart() { app->restartPressed(); }
 int  sim_wants(int what) {   // reads and clears what the hardware side would pick up
   int v = 0;

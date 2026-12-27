@@ -41,7 +41,13 @@ void otaStart(App &app) {
   const uint32_t trying = recall("trying");
   app.updates.badBuild = recall("bad");
   app.updates.onTrial = pending();
-  if (trying && trying != FW_BUILD) {    // the version we installed isn't the one running: it was undone
+  if (trying == OTA_FROM_FILE) {
+    if (!app.updates.onTrial) {          // no version is on trial, so the one from the file was undone
+      app.updates.problem = "The version from your file didn't work, so the clock went back to this one.";
+      remember("trying", 0);
+      app.say("Update undone");
+    }
+  } else if (trying && trying != FW_BUILD) {    // the version we installed isn't the one running: it was undone
     app.updates.badBuild = trying;
     app.updates.problem = "The last version didn't work, so the clock went back to this one.";
     remember("bad", trying);
@@ -76,8 +82,13 @@ bool otaRoom() {
   return next && next != esp_ota_get_running_partition();
 }
 
+bool otaIsProgram(const uint8_t *start, size_t length) {
+  static const uint8_t MARK[] = {0x32, 0x54, 0xCD, 0xAB};   // every ESP32 program has it here; a whole-flash file doesn't
+  return length >= 36 && start[0] == 0xE9 && !memcmp(start + 32, MARK, sizeof(MARK));
+}
+
 bool otaBegin(uint32_t size, const char *sha256) {
-  return otaRoom() && Update.begin(size, U_FLASH) && Update.setSHA256(sha256);
+  return otaRoom() && Update.begin(size, U_FLASH) && (!sha256[0] || Update.setSHA256(sha256));
 }
 
 bool otaWrite(uint8_t *data, size_t length) { return Update.write(data, length) == length; }

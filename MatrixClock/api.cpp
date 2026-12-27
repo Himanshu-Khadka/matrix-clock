@@ -22,6 +22,21 @@ struct Object {
 
 static const char *const JOB_NAMES[] = {"idle", "busy", "busy", "done", "failed"};
 
+static std::string soundWords(uint32_t check) {
+  if (check & SOUND_NO_START) return "The clock couldn't start its audio output. Press the restart button and try again.";
+  if (check & SOUND_NO_FLOW) return "The clock's audio output stopped. Press the restart button and try again.";
+  if (check & SOUND_BITS) {
+    std::string pins;
+    if (check & SOUND_BCLK_STUCK) pins += ", BCLK (GPIO " + std::to_string(PIN_AMP_BCLK) + ")";
+    if (check & SOUND_LRC_STUCK)  pins += ", LRC (GPIO " + std::to_string(PIN_AMP_LRC) + ")";
+    if (check & SOUND_DIN_STUCK)  pins += ", DIN (GPIO " + std::to_string(PIN_AMP_DIN) + ")";
+    return "Stuck: " + pins.substr(2) + ". Look for a wire or solder joint that touches GND, 3V3 or its neighbour.";
+  }
+  if (!check) return "";
+  return "The sound is leaving the clock's board. If you hear nothing, check the amp: SD joined to 3V3, 5V on VIN, GND, "
+         "then BCLK, LRC and DIN, and the speaker on + and -.";
+}
+
 static std::string state(const App &a) {
   static const char *const NETS[] = {"none", "connecting", "online", "failed"};
   static const char *const TIMERS[] = {"idle", "running", "paused"};
@@ -93,7 +108,8 @@ static std::string state(const App &a) {
       .text("ringing", RINGS[a.ringing]).text("ringLabel", a.ringing == RING_ALARM ? a.alarms[a.ringAlarm].label : "")
       .num("snoozeLeft", a.snoozeAt ? (a.snoozeAt - a.now + 999) / 1000 : 0)
       .num("nextAlarm", next ? which : -1).num("nextIn", next ? (long long)(next - a.clock) : 0)
-      .raw("alarms", alarms).num("maxAlarms", MAX_ALARMS).raw("sounds", sounds).raw("update", update.end()).raw("cfg", cfg.end()).end();
+      .raw("alarms", alarms).num("maxAlarms", MAX_ALARMS).raw("sounds", sounds)
+      .raw("sound", Object().num("count", a.soundCheck / (SOUND_BITS + 1)).flag("ok", !(a.soundCheck & SOUND_BITS)).text("text", soundWords(a.soundCheck).c_str()).end()).raw("update", update.end()).raw("cfg", cfg.end()).end();
 }
 
 // ---------- reading what the page sent ----------

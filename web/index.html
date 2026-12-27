@@ -172,6 +172,7 @@ dialog .say { bottom: auto; top: 16px; border: 1px solid var(--border); }
     <h3>Sound</h3>
     <label class="field">Volume<input type="range" min="0" max="100" step="5" data-range="volume"></label>
     <div class="row" style="margin-bottom:16px"><select id="trySound" aria-label="Sound to try"></select><button id="tryPlay" style="flex:none">Play</button></div>
+    <p class="small muted" id="soundState" role="status" hidden></p>
     <label class="field">Snooze for<select id="snoozeFor"><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="9">9 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
 
     <h3>Touch sensors</h3>
@@ -192,6 +193,8 @@ dialog .say { bottom: auto; top: 16px; border: 1px solid var(--border); }
     <p class="muted" id="updateState" role="status"></p>
     <label class="switch">Install new versions by itself<input type="checkbox" data-flag="autoUpdate"></label>
     <p style="margin-top:16px"><button class="wide" id="update"></button></p>
+    <p class="small muted">If the clock can't get to GitHub, download <a id="fileLink">MatrixClock.bin</a> here, then give it to the clock.</p>
+    <p><button class="wide" id="fromFile">Install a file</button><input type="file" id="file" accept=".bin" aria-label="Firmware file" hidden></p>
 
     <h3>Restart</h3>
     <div class="row"><button id="restart">Restart</button><button class="bad" id="erase">Erase everything</button></div>
@@ -243,9 +246,29 @@ async function change(path, fields = {}) {      // sends a change; the answer is
   finally { busy--; }
 }
 
-async function play(box) {
+async function play(box) {                      // the clock checks its own pins while it plays, and says how that went
+  const before = S.sound.count, name = S.sounds[$(box).value];
   if (!await change("/api/sound", { sound: $(box).value })) return;
-  say(S.cfg.volume ? `The clock is playing ${S.sounds[$(box).value]}.` : "The volume is at 0. Turn it up in Settings.");
+  if (!S.cfg.volume) return say("The volume is at 0. Turn it up in Settings.");
+  say(`Playing ${name} at volume ${S.cfg.volume}.`);
+  for (let i = 0; i < 12 && S.sound.count === before; i++) await wait(300);
+  if (S.sound.count === before) return;
+  put("soundState", S.sound.text);
+  $("soundState").hidden = false;
+  if (!S.sound.ok && $("say").textContent.startsWith("Playing")) say(S.sound.text);
+}
+function sendFile(file) {                       // XMLHttpRequest, because fetch can't tell how far an upload is
+  const x = new XMLHttpRequest(), form = new FormData();
+  form.append("file", file);
+  const end = text => { busy--; $("fromFile").disabled = false; put("fromFile", "Install a file"); say(text); };
+  busy++;
+  $("fromFile").disabled = true;
+  x.upload.onprogress = e => put("fromFile", `Sending ${Math.round(e.loaded / e.total * 100)}%`);
+  x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch {} end(x.status === 200 ? "Installed. The clock is restarting." : d.error || "The clock didn't take the file."); };
+  x.onerror = () => end("The clock stopped answering. Try again.");
+  x.open("POST", `/api/firmware?size=${file.size}`);
+  x.setRequestHeader("X-Clock", "1");
+  x.send(form);
 }
 
 // ---------- the live matrix ----------
@@ -337,6 +360,7 @@ function showUpdate() {
   else text = `${at}` + (u.checkedAgo >= 0 ? `, the newest one. Checked ${ago(u.checkedAgo)}.` : ".");
   put("updateState", text);
   put("update", u.available ? `Install version ${u.latest}` : "Check for a new version");
+  $("fileLink").href = `https://github.com/${u.repo}/releases/latest/download/MatrixClock.bin`;
   $("update").disabled = ["checking", "loading", "ready"].includes(u.phase);
 }
 function fill(e, value) { if (document.activeElement !== e && e.value !== String(value)) e.value = value; }
@@ -491,6 +515,8 @@ $("placeForm").onsubmit = e => {
 };
 $("apForm").onsubmit = async e => { e.preventDefault(); if (await change("/api/ap", { name: $("apName").value, pass: $("apPass").value })) say("Saved. Join the clock's Wi-Fi again with the new name and password."); };
 $("update").onclick = () => change("/api/update", { install: +S.update.available });
+$("fromFile").onclick = () => $("file").click();
+$("file").onchange = () => { const f = $("file").files[0]; $("file").value = ""; if (f) sendFile(f); };
 $("restart").onclick = async () => { if (await change("/api/restart")) say("Restarting"); };
 $("erase").onclick = async () => { if (confirm("Erase the Wi-Fi details, alarms and settings?") && await change("/api/erase")) { filled = false; say("Erased. The clock is restarting with a new Wi-Fi password."); } };
 

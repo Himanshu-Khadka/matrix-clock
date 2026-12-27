@@ -181,6 +181,18 @@ static void updates() {
   b.post("/api/settings", {{"autoUpdate", "0"}}); b.run(1); Board c(at(2026, 12, 28, 8, 0)); CHECK(!c.a.cfg.autoUpdate);
 }
 
+static void soundReport() {
+  Preferences::flash().clear();
+  Board b(at(2026, 12, 28, 6, 0));
+  auto has = [&](const char *t) { return b.state().find(t) != std::string::npos; };
+  CHECK(has("\"sound\":{\"count\":0,\"ok\":true,\"text\":\"\"}"));
+  b.a.soundCheck = 0x100; CHECK(has("\"count\":1,\"ok\":true")); CHECK(has("leaving the clock's board")); CHECK(!has("Stuck"));
+  b.a.soundCheck = 0x200 | SOUND_LRC_STUCK; CHECK(has("\"count\":2,\"ok\":false")); CHECK(has("Stuck: LRC (GPIO 20). Look")); CHECK(!has("BCLK (GPIO"));
+  b.a.soundCheck = 0x300 | SOUND_BCLK_STUCK | SOUND_DIN_STUCK; CHECK(has("Stuck: BCLK (GPIO 7), DIN (GPIO 5). Look"));
+  b.a.soundCheck = 0x400 | SOUND_NO_FLOW; CHECK(has("audio output stopped"));
+  b.a.soundCheck = 0x500 | SOUND_NO_START; CHECK(has("couldn't start its audio output"));
+}
+
 static void touches() {
   Preferences::flash().clear();
   Board b(at(2026, 12, 28, 12, 0)); b.a.net = NET_NONE; b.run(8);
@@ -242,7 +254,7 @@ static void pictures() {   // a long run through everything the matrix can show:
 }
 
 int main() {
-  alarms(); timer(); keys(); zone(EDMONTON); restarts(); page(); updates(); touches(); weather(); sounds(); pictures();
+  alarms(); timer(); keys(); zone(EDMONTON); restarts(); page(); updates(); soundReport(); touches(); weather(); sounds(); pictures();
   if (fails) printf("%d of %d checks failed\n", fails, checks); else printf("all %d checks passed\n", checks);
   return fails != 0;
 }

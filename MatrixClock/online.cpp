@@ -12,6 +12,7 @@
 #include <NetworkClientSecure.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_netif.h>
 
 #define LOG HWCDCSerial
 
@@ -26,6 +27,53 @@ static void sendFile(const char *type, const uint8_t *data, size_t size, bool pa
   if (packed) server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", keep ? "max-age=604800" : "no-store");
   server.send_P(200, type, (const char *)data, size);
+}
+
+// A new version sent from the page as a file, for when the clock itself can't get to GitHub.
+static std::string fileProblem;
+
+static void receiveFile() {
+  HTTPUpload &u = server.upload();
+  static uint32_t got, size;
+  if (u.status == UPLOAD_FILE_START) {
+    got = 0;
+    size = strtoul(server.arg("size").c_str(), nullptr, 10);
+    fileProblem = "";
+    Lock lock;
+    Updates &up = app->updates;
+    if (server.header("X-Clock") != "1") fileProblem = "Only the clock's own page can change things.";
+    else if (up.phase == UPDATE_CHECKING || up.phase == UPDATE_LOADING || up.phase == UPDATE_READY || app->restartAt) fileProblem = "Already busy with an update.";
+    else if (app->ringing != RING_NONE) fileProblem = "Stop the alarm first.";
+    else if (size < 100000 || size > MAX_FIRMWARE) fileProblem = "That isn't MatrixClock.bin.";
+    if (fileProblem.empty()) { up.phase = UPDATE_LOADING; up.percent = 0; up.fromFile = true; up.problem = ""; }
+    return;
+  }
+  if (!fileProblem.empty()) return;
+  if (u.status == UPLOAD_FILE_WRITE && u.currentSize) {
+    if (!got) {
+      if (!otaIsProgram(u.buf, u.currentSize)) fileProblem = "That isn't MatrixClock.bin.";   // the factory file and others
+      else if (!otaBegin(size, "")) fileProblem = "The new version doesn't fit.";
+    }
+    if (fileProblem.empty() && (got + u.currentSize > size || !otaWrite(u.buf, u.currentSize))) fileProblem = "The file couldn't be written.";
+    got += u.currentSize;
+    if (size) { Lock lock; app->updates.percent = min(100ULL, got * 100ULL / size); }
+  } else if (u.status == UPLOAD_FILE_END) {
+    if (got != size) fileProblem = "The file didn't arrive whole. Try again.";
+    else if (!otaFinish(OTA_FROM_FILE)) fileProblem = "The file is damaged, so it wasn't installed.";
+  } else if (u.status == UPLOAD_FILE_ABORTED) {
+    fileProblem = "The file didn't arrive whole. Try again.";
+  }
+  if (!fileProblem.empty()) otaCancel();
+  if (fileProblem.empty() && u.status != UPLOAD_FILE_END) return;
+  Lock lock;
+  app->updates.fromFile = false;
+  app->updates.phase = fileProblem.empty() ? UPDATE_READY : UPDATE_IDLE;   // ready: the main loop restarts
+  app->updates.problem = fileProblem;
+}
+
+static void fileReceived() {
+  if (fileProblem.empty()) server.send(200, "application/json", "{}");
+  else server.send(400, "application/json", ("{\"error\":\"" + fileProblem + "\"}").c_str());
 }
 
 static void handleRequest() {
@@ -50,6 +98,39 @@ static void handleRequest() {
   // Anything else, such as a phone checking for internet, is sent to the page. That makes it pop up by itself.
   server.sendHeader("Location", String("http://") + server.client().localIP().toString() + "/");
   server.send(302, "text/plain", "");
+}
+
+// ---------- name servers ----------
+
+// The router says which server turns names like api.github.com into addresses. Some routers name one that doesn't
+// answer, or none. Public servers fill the places the router leaves empty, and are asked when its own is silent.
+static void backUpNames() {
+  static const uint8_t PUBLIC[3][4] = {{1, 1, 1, 1}, {1, 1, 1, 1}, {8, 8, 8, 8}};
+  esp_netif_t *net = esp_netif_get_default_netif();
+  for (int i = 0; net && i < 3; i++) {
+    esp_netif_dns_info_t d = {};
+    if (esp_netif_get_dns_info(net, (esp_netif_dns_type_t)i, &d) != ESP_OK || d.ip.type != ESP_IPADDR_TYPE_V4 || d.ip.u_addr.ip4.addr) continue;
+    d.ip.u_addr.ip4.addr = (uint32_t)IPAddress(PUBLIC[i]);
+    esp_netif_set_dns_info(net, (esp_netif_dns_type_t)i, &d);
+  }
+}
+
+// A name wasn't found. Trying a well-known address tells whether the internet is missing or only the name servers.
+static std::string whyNoName(const std::string &host) {
+  NetworkClient probe;
+  const bool internet = probe.connect(IPAddress(1, 1, 1, 1), 443, 4000);
+  probe.stop();
+  char text[200];
+  if (internet) {
+    esp_netif_dns_info_t d = {};
+    if (esp_netif_t *net = esp_netif_get_default_netif()) esp_netif_get_dns_info(net, ESP_NETIF_DNS_MAIN, &d);
+    snprintf(text, sizeof(text), "the internet works, but no name server found %s (asked %s, 1.1.1.1 and 8.8.8.8)", host.c_str(), IPAddress(d.ip.u_addr.ip4.addr).toString().c_str());
+  } else {
+    int signal = 0;
+    { Lock lock; signal = app->signal; }
+    snprintf(text, sizeof(text), "the clock is on your Wi-Fi, but the internet doesn't answer through it (signal %d dBm)", signal);
+  }
+  return text;
 }
 
 // ---------- Wi-Fi ----------
@@ -111,6 +192,7 @@ static void wifiStep() {
     if (!announced) announced = MDNS.begin("matrixclock") && MDNS.addService("http", "tcp", 80);
     tries = 0;
   }
+  if (online) backUpNames();                     // again and again, because the router's answer replaces the list
   if (!online && wasOnline) triedAt = millis();  // lost it: the time-out starts now
   wasOnline = online;
 
@@ -174,7 +256,8 @@ struct Download {                      // one request; check = make sure the ans
     const std::string host = url.substr(from, url.find_first_of(":/", from) - from);
     IPAddress address;
     if (Network.hostByName(host.c_str(), address) != 1) {
-      why = "your network didn't find " + host;
+      why = whyNoName(host);
+      LOG.printf("[web] %s\n", why.c_str());
       return false;
     }
     if (check) client.setCACertBundle(caBundleStart, caBundleEnd - caBundleStart);
@@ -294,7 +377,7 @@ static void updateStep(bool online) {
   bool check, install;
   {
     Lock lock;
-    if (app->updates.phase == UPDATE_READY || app->restartAt || !online || !app->clock) {
+    if (app->updates.phase == UPDATE_READY || app->updates.fromFile || app->restartAt || !online || !app->clock) {
       if (!online && app->wantCheck) { app->wantCheck = app->wantInstall = false; app->updates.phase = UPDATE_IDLE; }
       return;
     }
@@ -365,6 +448,7 @@ void onlineBegin(App &a) {
   connectHome();
   static const char *WANTED[] = {"X-Clock"};
   server.collectHeaders(WANTED, 1);
+  server.on("/api/firmware", HTTP_POST, fileReceived, receiveFile);
   server.onNotFound(handleRequest);
   server.begin();
   xTaskCreate(networkTask, "network", 8192, nullptr, 2, nullptr);
